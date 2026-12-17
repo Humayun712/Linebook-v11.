@@ -104,4 +104,50 @@ class BookStore(context: Context) {
     fun setReaderBackground(index: Int) {
         preferences.edit().putInt("reader_background", index.coerceAtLeast(0)).apply()
     }
+
+    fun areCustomBackgroundsEnabled(): Boolean =
+        preferences.getBoolean("custom_backgrounds_enabled", true)
+
+    fun setCustomBackgroundsEnabled(enabled: Boolean) {
+        preferences.edit().putBoolean("custom_backgrounds_enabled", enabled).apply()
+    }
+
+    /** Ordered gallery backgrounds copied into app-private storage; maximum of ten. */
+    fun getCustomBackgroundPaths(): List<String> {
+        val json = preferences.getString("custom_background_paths", "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(json)
+            (0 until array.length()).map { array.getString(it) }.filter { File(it).isFile }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addCustomBackground(path: String): Boolean {
+        val current = getCustomBackgroundPaths().toMutableList()
+        if (current.size >= 10 || !File(path).isFile) return false
+        current.add(path)
+        saveCustomBackgroundPaths(current)
+        setCustomBackgroundsEnabled(true)
+        return true
+    }
+
+    fun removeCustomBackgroundAt(index: Int): Boolean {
+        val current = getCustomBackgroundPaths().toMutableList()
+        if (index !in current.indices) return false
+        val removed = current.removeAt(index)
+        runCatching { File(removed).delete() }
+        saveCustomBackgroundPaths(current)
+        return true
+    }
+
+    fun clearCustomBackgrounds() {
+        getCustomBackgroundPaths().forEach { runCatching { File(it).delete() } }
+        saveCustomBackgroundPaths(emptyList())
+    }
+
+    private fun saveCustomBackgroundPaths(paths: List<String>) {
+        val array = JSONArray()
+        paths.forEach { array.put(it) }
+        preferences.edit().putString("custom_background_paths", array.toString()).apply()
+    }
+
 }

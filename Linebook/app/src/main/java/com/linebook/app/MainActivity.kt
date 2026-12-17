@@ -23,6 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.viewpager2.widget.ViewPager2
 import java.io.File
@@ -51,6 +52,11 @@ class MainActivity : ComponentActivity() {
     private val openPdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importBook(uri)
     }
+
+    private val pickBackgroundImages =
+        registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+            if (uris.isNotEmpty()) importBackgroundPhotos(uris)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -217,16 +223,22 @@ class MainActivity : ComponentActivity() {
     private fun showAppearanceDialog() {
         val options = arrayOf(
             if (isDark()) "Turn dark mode off" else "Turn dark mode on",
-            "Choose reading background"
+            "Choose solid reader background",
+            "Manage gallery backgrounds (${store.getCustomBackgroundPaths().size}/10)"
         )
         AlertDialog.Builder(this)
             .setTitle("Appearance")
             .setItems(options) { _, which ->
-                if (which == 0) {
-                    store.setDarkMode(!isDark())
-                    showHome(showingLikes)
-                } else {
-                    chooseReaderBackground { showHome(showingLikes) }
+                when (which) {
+                    0 -> {
+                        store.setDarkMode(!isDark())
+                        showHome(showingLikes)
+                    }
+                    1 -> chooseReaderBackground {
+                        store.setCustomBackgroundsEnabled(false)
+                        showHome(showingLikes)
+                    }
+                    2 -> showBackgroundManager { showHome(showingLikes) }
                 }
             }
             .setNegativeButton("Close", null)
@@ -244,6 +256,129 @@ class MainActivity : ComponentActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /**
+     * Manage up to ten pictures copied from the user's gallery into app-private storage.
+     * They are shown in the selected order, one per sentence card, cycling as the reader swipes.
+     */
+    private fun showBackgroundManager(onChanged: () -> Unit) {
+        val saved = store.getCustomBackgroundPaths()
+        val options = mutableListOf("Add photos from gallery (${saved.size}/10)")
+        if (saved.isEmpty()) {
+            options += "Choose solid reader background"
+        } else {
+            options += if (store.areCustomBackgroundsEnabled()) {
+                "Pause photo cycling (use solid color)"
+            } else {
+                "Resume photo cycling"
+            }
+            options += "Choose solid reader background"
+            saved.forEachIndexed { index, _ ->
+                options += "Remove photo ${index + 1}"
+            }
+            options += "Remove all gallery photos"
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Reader backgrounds")
+            .setItems(options.toTypedArray()) { _, which ->
+                when {
+                    which == 0 -> {
+                        val remaining = 10 - store.getCustomBackgroundPaths().size
+                        if (remaining <= 0) {
+                            Toast.makeText(this, "You already have 10 photos. Remove one to add another.", Toast.LENGTH_LONG).show()
+                        } else {
+                            pickBackgroundImages.launch(
+                                PickVisualMediaRequest(
+                                    mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                    maxItems = 10,
+                                    isOrderedSelection = true
+                                )
+                            )
+                        }
+                    }
+                    saved.isEmpty() && which == 1 -> chooseReaderBackground(onChanged)
+                    saved.isNotEmpty() && which == 1 -> {
+                        store.setCustomBackgroundsEnabled(!store.areCustomBackgroundsEnabled())
+                        onChanged()
+                    }
+                    saved.isNotEmpty() && which == 2 -> chooseReaderBackground {
+                        store.setCustomBackgroundsEnabled(false)
+                        onChanged()
+                    }
+                    saved.isNotEmpty() && which < 3 + saved.size -> {
+                        val removeIndex = which - 3
+                        AlertDialog.Builder(this)
+                            .setTitle("Remove this background?")
+                            .setMessage("This removes the saved copy from Linebook.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Remove") { _, _ ->
+                                store.removeCustomBackgroundAt(removeIndex)
+                                onChanged()
+                            }
+                            .show()
+                    }
+                    else -> {
+                        AlertDialog.Builder(this)
+                            .setTitle("Remove all gallery backgrounds?")
+                            .setMessage("Your original photos in Gallery will not be deleted.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Remove all") { _, _ ->
+                                store.clearCustomBackgrounds()
+                                onChanged()
+                            }
+                            .show()
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun importBackgroundPhotos(uris: List<Uri>) {
+        val available = (10 - store.getCustomBackgroundPaths().size).coerceAtLeast(0)
+        if (available == 0) {
+            Toast.makeText(this, "You already have 10 custom backgrounds.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (uris.size > available) {
+            Toast.makeText(this, "Only the first $available selected photo(s) can be added.", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "Saving selected backgrounds…", Toast.LENGTH_SHORT).show()
+        }
+
+        worker.execute {
+            var added = 0
+            val directory = File(filesDir, "reader_backgrounds").apply { mkdirs() }
+            uris.take(available).forEach { uri ->
+                val extension = when (contentResolver.getType(uri)?.lowercase()) {
+                    "image/png" -> "png"
+                    "image/webp" -> "webp"
+                    "image/gif" -> "gif"
+                    else -> "jpg"
+                }
+                val destination = File(directory, "reader_bg_${UUID.randomUUID()}.$extension")
+                try {
+                    val input = contentResolver.openInputStream(uri)
+                        ?: throw IllegalArgumentException("Could not read selected image.")
+                    input.use { source ->
+                        destination.outputStream().use { target -> source.copyTo(target) }
+                    }
+                    if (destination.length() > 0 && store.addCustomBackground(destination.absolutePath)) {
+                        added++
+                    } else {
+                        destination.delete()
+                    }
+                } catch (_: Exception) {
+                    destination.delete()
+                }
+            }
+            mainHandler.post {
+                Toast.makeText(this, "$added background photo(s) saved. They change as you swipe.", Toast.LENGTH_LONG).show()
+                currentBook?.let { showReader(it, store.getPosition(it.id)) } ?: showHome(showingLikes)
+            }
+        }
     }
 
     private fun importBook(uri: Uri) {
@@ -316,10 +451,13 @@ class MainActivity : ComponentActivity() {
         currentBook = book
         applySystemBars()
 
-        val root = verticalRoot()
+        // Full-bleed reader: the caption stripe and photo backgrounds reach both screen edges.
+        val root = verticalRoot().apply {
+            setPadding(0, dp(2), 0, dp(0))
+        }
         val header = horizontalRow().apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(2), 0, dp(4))
+            setPadding(dp(12), dp(2), dp(12), dp(4))
         }
         header.addView(actionButton("‹") {
             currentBook = null
@@ -336,7 +474,7 @@ class MainActivity : ComponentActivity() {
             layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
         }
         header.addView(title)
-        header.addView(actionButton("BG") { chooseReaderBackground { showReader(book, store.getPosition(book.id)) } })
+        header.addView(actionButton("BG") { showBackgroundManager { showReader(book, store.getPosition(book.id)) } })
         header.addView(actionButton("♥") { showHome(true) })
         root.addView(header)
 
@@ -351,6 +489,11 @@ class MainActivity : ComponentActivity() {
             book = book,
             context = this,
             readerBackground = readerBackground,
+            backgroundImagePaths = if (store.areCustomBackgroundsEnabled()) {
+                store.getCustomBackgroundPaths()
+            } else {
+                emptyList()
+            },
             isLiked = { index -> store.getLikedIndices(book.id).contains(index) },
             onToggleLike = { index ->
                 store.toggleLike(book.id, index)
