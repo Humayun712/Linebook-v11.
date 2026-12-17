@@ -1,7 +1,5 @@
-# Linebook
+# Linebook 1.2
 
-An offline Android PDF reader with a vertical, Reels-inspired sentence-by-sentence reading experience.
+Linebook is an Android PDF reader that presents a book as a vertical, sentence-by-sentence feed. Version 1.2 adds Reels-like caption positioning, full-width semi-transparent text bands, double-tap likes, and up to ten local gallery backgrounds that cycle as you swipe.
 
-Features include PDF text extraction with OCR fallback for scanned pages, likes, saved reading position, previous/next page navigation, page jumping, dark mode, selectable reader backgrounds, and removal of books from the in-app library.
-
-See the repository README for build instructions and limitations.
+See `Linebook/README_GITHUB_BUILD.md` to update an existing GitHub repository and build the APK.
