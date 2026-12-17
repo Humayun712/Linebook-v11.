@@ -1,0 +1,26 @@
+#!/usr/bin/env sh
+# Small Gradle bootstrap so the project can build without a preinstalled Gradle.
+set -eu
+
+VERSION="8.13"
+GRADLE_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/linebook-bootstrap/gradle-${VERSION}"
+GRADLE_BIN="${GRADLE_HOME_DIR}/bin/gradle"
+
+if [ ! -x "$GRADLE_BIN" ]; then
+    BASE_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/linebook-bootstrap"
+    ZIP_FILE="${BASE_DIR}/gradle-${VERSION}-bin.zip"
+    mkdir -p "$BASE_DIR"
+    echo "Downloading Gradle ${VERSION}…"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL "https://services.gradle.org/distributions/gradle-${VERSION}-bin.zip" -o "$ZIP_FILE"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -O "$ZIP_FILE" "https://services.gradle.org/distributions/gradle-${VERSION}-bin.zip"
+    else
+        echo "Install curl or wget to download Gradle ${VERSION}." >&2
+        exit 1
+    fi
+    unzip -q -o "$ZIP_FILE" -d "$BASE_DIR"
+    rm -f "$ZIP_FILE"
+fi
+
+exec "$GRADLE_BIN" "$@"
