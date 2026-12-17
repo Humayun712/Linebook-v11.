@@ -14,5 +14,5 @@ pluginManagement {
     }
 }
 
-rootProject.name = "Linebook"
+rootProject.name = "DoomScrollReader"
 include(":app")
