@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -20,24 +21,72 @@ import kotlin.math.roundToInt
 
 /**
  * Full-screen, Reels-inspired sentence cards.
- * Gallery photos are shown in order and loop as the reader swipes through sentences.
+ * Gallery photos are shown in saved or shuffled order and loop as the reader swipes through sentences.
  */
-/** Sees the complete touch stream before dispatching it to children, without eating swipes. */
+/**
+ * Observes tap timing at the page root. It never consumes touch events, so ViewPager2
+ * still owns vertical swipes. A double tap is recognized after the second UP event.
+ */
 class ReelsPageFrameLayout(context: Context) : FrameLayout(context) {
+    init {
+        // Ensure the page remains the touch target even when a tap lands on an empty area.
+        isClickable = true
+        isFocusable = true
+    }
+
     var onReaderDoubleTap: (() -> Unit)? = null
 
-    private val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(event: MotionEvent): Boolean = true
+    private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop * 2f
+    private val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
 
-        override fun onDoubleTap(event: MotionEvent): Boolean {
-            onReaderDoubleTap?.invoke()
-            return true
-        }
-    })
+    private var downX = 0f
+    private var downY = 0f
+    private var movedTooFar = false
+    private var lastTapTime = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        detector.onTouchEvent(event)
-        return super.dispatchTouchEvent(event)
+        val handled = super.dispatchTouchEvent(event)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                movedTooFar = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (kotlin.math.abs(event.x - downX) > tapSlop ||
+                    kotlin.math.abs(event.y - downY) > tapSlop
+                ) {
+                    movedTooFar = true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!movedTooFar) {
+                    val elapsed = event.eventTime - lastTapTime
+                    val dx = event.x - lastTapX
+                    val dy = event.y - lastTapY
+                    val nearPreviousTap = dx * dx + dy * dy <= tapSlop * tapSlop * 4f
+
+                    if (lastTapTime != 0L && elapsed in 1..doubleTapTimeout && nearPreviousTap) {
+                        lastTapTime = 0L
+                        onReaderDoubleTap?.invoke()
+                    } else {
+                        lastTapTime = event.eventTime
+                        lastTapX = event.x
+                        lastTapY = event.y
+                    }
+                } else {
+                    lastTapTime = 0L
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                movedTooFar = true
+                lastTapTime = 0L
+            }
+        }
+        return handled
     }
 }
 
@@ -179,8 +228,7 @@ class LinePagerAdapter(
             }
         }
 
-        // The detector is attached to both the page background and the caption stripe.
-        // Returning false lets ViewPager2 continue handling vertical swipe gestures.
+        // A double tap anywhere in the reader likes this sentence (but never unlikes it).
         fun ensureLiked() {
             val index = holder.bindingAdapterPosition
             if (index != RecyclerView.NO_POSITION && !isLiked(index)) {
@@ -189,8 +237,8 @@ class LinePagerAdapter(
             }
         }
 
-        // The page container observes taps before child dispatch and never consumes
-        // touch events, so the ViewPager2 vertical swipe behavior remains intact.
+        // The page container observes taps without consuming touch events. ViewPager2
+        // continues to receive swipe gestures normally.
         page.onReaderDoubleTap = { ensureLiked() }
 
         // Single tap on the heart toggles. A double tap on it behaves like a Reels

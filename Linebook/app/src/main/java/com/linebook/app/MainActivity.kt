@@ -19,6 +19,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -54,7 +55,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val pickBackgroundImages =
-        registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(25)) { uris ->
             if (uris.isNotEmpty()) importBackgroundPhotos(uris)
         }
 
@@ -102,7 +103,7 @@ class MainActivity : ComponentActivity() {
         val root = verticalRoot()
         val header = horizontalRow()
         val title = TextView(this).apply {
-            text = "Linebook"
+            text = "DoomScroll Reader"
             textSize = 26f
             setTextColor(mainTextColor())
             typeface = Typeface.DEFAULT_BOLD
@@ -181,7 +182,7 @@ class MainActivity : ComponentActivity() {
                     actions.addView(actionButton("Remove") {
                         AlertDialog.Builder(this)
                             .setTitle("Remove ${book.title}?")
-                            .setMessage("This removes the book and its saved likes and reading position from Linebook. It cannot be undone.")
+                            .setMessage("This removes the book and its saved likes and reading position from DoomScroll Reader. It cannot be undone.")
                             .setNegativeButton("Cancel", null)
                             .setPositiveButton("Remove") { _, _ ->
                                 store.deleteBook(book.id)
@@ -217,32 +218,82 @@ class MainActivity : ComponentActivity() {
                 dp(54)
             ).apply { topMargin = dp(10) }
         })
+        // Android 15 enforces edge-to-edge for target SDK 35. Apply the status/navigation
+        // bar insets so the header, tabs, and bottom import button remain tappable.
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(
+                dp(16),
+                dp(18) + insets.systemWindowInsetTop,
+                dp(16),
+                dp(10) + insets.systemWindowInsetBottom
+            )
+            insets
+        }
         setContentView(root)
+        root.requestApplyInsets()
     }
 
     private fun showAppearanceDialog() {
-        val options = arrayOf(
-            if (isDark()) "Turn dark mode off" else "Turn dark mode on",
-            "Choose solid reader background",
-            "Manage gallery backgrounds (${store.getCustomBackgroundPaths().size}/10)"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Appearance")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        store.setDarkMode(!isDark())
-                        showHome(showingLikes)
-                    }
-                    1 -> chooseReaderBackground {
-                        store.setCustomBackgroundsEnabled(false)
-                        showHome(showingLikes)
-                    }
-                    2 -> showBackgroundManager { showHome(showingLikes) }
-                }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+
+        val randomSwitch = Switch(this).apply {
+            text = "Randomize background cycle"
+            textSize = 16f
+            setTextColor(mainTextColor())
+            isChecked = store.isRandomBackgroundOrder()
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        randomSwitch.setOnCheckedChangeListener { _, enabled ->
+            store.setRandomBackgroundOrder(enabled)
+            Toast.makeText(
+                this,
+                if (enabled) "Backgrounds will be shuffled for each reading session." else "Backgrounds will follow gallery order.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        panel.addView(randomSwitch, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        lateinit var settingsDialog: AlertDialog
+        val darkButton = actionButton(
+            if (isDark()) "Turn dark mode off" else "Turn dark mode on"
+        ) {
+            settingsDialog.dismiss()
+            store.setDarkMode(!isDark())
+            showHome(showingLikes)
+        }
+        val solidButton = actionButton("Choose solid reader background") {
+            settingsDialog.dismiss()
+            chooseReaderBackground {
+                store.setCustomBackgroundsEnabled(false)
+                showHome(showingLikes)
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+        val galleryButton = actionButton(
+            "Manage gallery backgrounds (${store.getCustomBackgroundPaths().size}/25)"
+        ) {
+            settingsDialog.dismiss()
+            showBackgroundManager { showHome(showingLikes) }
+        }
+
+        listOf(darkButton, solidButton, galleryButton).forEach { button ->
+            panel.addView(button, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(48)
+            ).apply { topMargin = dp(8) })
+        }
+
+        settingsDialog = AlertDialog.Builder(this)
+            .setTitle("Settings")
+            .setView(panel)
+            .setPositiveButton("Done", null)
+            .create()
+        settingsDialog.show()
     }
 
     private fun chooseReaderBackground(onSelected: () -> Unit) {
@@ -259,12 +310,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Manage up to ten pictures copied from the user's gallery into app-private storage.
+     * Manage up to twenty-five pictures copied from the user's gallery into app-private storage.
      * They are shown in the selected order, one per sentence card, cycling as the reader swipes.
      */
     private fun showBackgroundManager(onChanged: () -> Unit) {
         val saved = store.getCustomBackgroundPaths()
-        val options = mutableListOf("Add photos from gallery (${saved.size}/10)")
+        val options = mutableListOf("Add photos from gallery (${saved.size}/25)")
         if (saved.isEmpty()) {
             options += "Choose solid reader background"
         } else {
@@ -285,14 +336,14 @@ class MainActivity : ComponentActivity() {
             .setItems(options.toTypedArray()) { _, which ->
                 when {
                     which == 0 -> {
-                        val remaining = 10 - store.getCustomBackgroundPaths().size
+                        val remaining = 25 - store.getCustomBackgroundPaths().size
                         if (remaining <= 0) {
-                            Toast.makeText(this, "You already have 10 photos. Remove one to add another.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "You already have 25 photos. Remove one to add another.", Toast.LENGTH_LONG).show()
                         } else {
                             pickBackgroundImages.launch(
                                 PickVisualMediaRequest(
                                     mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                    maxItems = 10,
+                                    maxItems = 25,
                                     isOrderedSelection = true
                                 )
                             )
@@ -311,7 +362,7 @@ class MainActivity : ComponentActivity() {
                         val removeIndex = which - 3
                         AlertDialog.Builder(this)
                             .setTitle("Remove this background?")
-                            .setMessage("This removes the saved copy from Linebook.")
+                            .setMessage("This removes the saved copy from DoomScroll Reader.")
                             .setNegativeButton("Cancel", null)
                             .setPositiveButton("Remove") { _, _ ->
                                 store.removeCustomBackgroundAt(removeIndex)
@@ -337,9 +388,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importBackgroundPhotos(uris: List<Uri>) {
-        val available = (10 - store.getCustomBackgroundPaths().size).coerceAtLeast(0)
+        val available = (25 - store.getCustomBackgroundPaths().size).coerceAtLeast(0)
         if (available == 0) {
-            Toast.makeText(this, "You already have 10 custom backgrounds.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "You already have 25 custom backgrounds.", Toast.LENGTH_LONG).show()
             return
         }
         if (uris.size > available) {
@@ -490,7 +541,8 @@ class MainActivity : ComponentActivity() {
             context = this,
             readerBackground = readerBackground,
             backgroundImagePaths = if (store.areCustomBackgroundsEnabled()) {
-                store.getCustomBackgroundPaths()
+                val paths = store.getCustomBackgroundPaths()
+                if (store.isRandomBackgroundOrder()) paths.shuffled() else paths
             } else {
                 emptyList()
             },

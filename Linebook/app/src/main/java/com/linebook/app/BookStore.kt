@@ -108,11 +108,18 @@ class BookStore(context: Context) {
     fun areCustomBackgroundsEnabled(): Boolean =
         preferences.getBoolean("custom_backgrounds_enabled", true)
 
+    fun isRandomBackgroundOrder(): Boolean =
+        preferences.getBoolean("random_background_order", false)
+
+    fun setRandomBackgroundOrder(enabled: Boolean) {
+        preferences.edit().putBoolean("random_background_order", enabled).apply()
+    }
+
     fun setCustomBackgroundsEnabled(enabled: Boolean) {
         preferences.edit().putBoolean("custom_backgrounds_enabled", enabled).apply()
     }
 
-    /** Ordered gallery backgrounds copied into app-private storage; maximum of ten. */
+    /** Ordered gallery backgrounds copied into app-private storage; maximum of twenty-five. */
     fun getCustomBackgroundPaths(): List<String> {
         val json = preferences.getString("custom_background_paths", "[]") ?: "[]"
         return runCatching {
@@ -123,7 +130,7 @@ class BookStore(context: Context) {
 
     fun addCustomBackground(path: String): Boolean {
         val current = getCustomBackgroundPaths().toMutableList()
-        if (current.size >= 10 || !File(path).isFile) return false
+        if (current.size >= 25 || !File(path).isFile) return false
         current.add(path)
         saveCustomBackgroundPaths(current)
         setCustomBackgroundsEnabled(true)

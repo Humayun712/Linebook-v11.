@@ -1,5 +1,15 @@
-# Linebook 1.2
+# DoomScroll Reader 1.3
 
-Linebook is an Android PDF reader that presents a book as a vertical, sentence-by-sentence feed. Version 1.2 adds Reels-like caption positioning, full-width semi-transparent text bands, double-tap likes, and up to ten local gallery backgrounds that cycle as you swipe.
+Offline-first Android PDF reader with a Reels-inspired sentence-by-sentence feed.
 
-See `Linebook/README_GITHUB_BUILD.md` to update an existing GitHub repository and build the APK.
+Features:
+- Import selectable-text and scanned PDFs (bundled Latin OCR fallback).
+- Swipe one sentence at a time and jump between PDF pages.
+- Like sentences using the heart or by double-tapping the reader.
+- Save up to 25 gallery photos as reader backgrounds.
+- Choose ordered or randomized background cycling in Settings.
+- Dark mode, solid background choices, liked sentences, reading progress, and book removal.
+- Custom DoomScroll Reader launcher name and icon.
+- Local-only storage for book text, preferences, likes, and copied background photos.
+
+See `README_GITHUB_BUILD.md` for build and update instructions.
